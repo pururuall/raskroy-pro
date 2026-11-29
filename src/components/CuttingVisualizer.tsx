@@ -1,12 +1,20 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
+  AngleDisplayMode,
   BarDensity,
   CUTTING_ALGORITHMS,
   CuttingAlgorithm,
   CuttingPattern,
 } from "../types";
-import { Printer, Copy, Check, Eye, Cpu } from "lucide-react";
+import { Printer, Copy, Check, Cpu } from "lucide-react";
 import { ResizeHandle } from "./ResizeHandle";
+import { AngleDisplaySelector } from "./AngleDisplaySelector";
+import {
+  detectAnglePlanesInPatterns,
+  formatClipboardAngles,
+  getAngleDisplayModeMeta,
+  getEffectivePartAngles,
+} from "../utils/angleDisplay";
 
 interface CuttingVisualizerProps {
   patterns: CuttingPattern[];
@@ -15,6 +23,8 @@ interface CuttingVisualizerProps {
   onOpenReport?: () => void;
   barDensity?: BarDensity;
   onBarDensityChange?: (density: BarDensity) => void;
+  angleDisplayMode?: AngleDisplayMode;
+  onAngleDisplayModeChange?: (mode: AngleDisplayMode) => void;
   trimLeft?: number;
   trimRight?: number;
   activeAlgorithm?: CuttingAlgorithm;
@@ -94,7 +104,7 @@ interface BarSvgProps {
   barHeight: number;
   hoveredLength: number | null;
   onHoverLength: (length: number | null) => void;
-  showAngles: boolean;
+  angleDisplayMode: AngleDisplayMode;
   trimLeft?: number;
   trimRight?: number;
 }
@@ -104,7 +114,7 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
   barHeight,
   hoveredLength,
   onHoverLength,
-  showAngles,
+  angleDisplayMode,
   trimLeft = 0,
   trimRight = 0,
 }) => {
@@ -175,15 +185,9 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
           const w = Math.max(4, xEnd - xStart);
           cursorX = xEnd;
 
-          const leftAngle = part.angle_left ?? 90;
-          const rightAngle = part.angle_right ?? 90;
-          const leftExtra = part.angle_extra_left ?? 90;
-          const rightExtra = part.angle_extra_right ?? 90;
-          const hasExtraL = leftExtra !== 90;
-          const hasExtraR = rightExtra !== 90;
-
-          const lSlant = computeBevelOffset(leftAngle, barHeight, w);
-          const rSlant = computeBevelOffset(rightAngle, barHeight, w);
+          const eff = getEffectivePartAngles(part, angleDisplayMode);
+          const lSlant = computeBevelOffset(eff.bevelLeft, barHeight, w);
+          const rSlant = computeBevelOffset(eff.bevelRight, barHeight, w);
 
           // Left < 90 => top outer, bottom inner (\); Left > 90 => top inner, bottom outer (/)
           const tlX = lSlant >= 0 ? xStart + 0.5 : xStart + Math.abs(lSlant) + 0.5;
@@ -200,10 +204,19 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
           const isHovered = hoveredLength === part.length;
           const palette = getPartPalette(part.length, part.label, isHovered);
 
-          const showLeftAngle = showAngles && leftAngle !== 90 && safeWidth >= 82;
-          const showRightAngle = showAngles && rightAngle !== 90 && safeWidth >= 82;
-          const textStart = safeLeft + (showLeftAngle ? 26 : 0);
-          const textEnd = safeRight - (showRightAngle ? 26 : 0);
+          const angleFontSize = safeWidth < 130 ? 8 : 9;
+          const leftNeedPx = eff.leftDiagramLabel
+            ? Math.max(24, eff.leftDiagramLabel.length * (angleFontSize * 0.62) + 8)
+            : 0;
+          const rightNeedPx = eff.rightDiagramLabel
+            ? Math.max(24, eff.rightDiagramLabel.length * (angleFontSize * 0.62) + 8)
+            : 0;
+          const canShowCorners = safeWidth >= leftNeedPx + rightNeedPx + 28;
+          const showLeftAngle = Boolean(eff.leftDiagramLabel) && canShowCorners;
+          const showRightAngle = Boolean(eff.rightDiagramLabel) && canShowCorners;
+
+          const textStart = safeLeft + (showLeftAngle ? leftNeedPx : 0);
+          const textEnd = safeRight - (showRightAngle ? rightNeedPx : 0);
           const innerTextWidth = Math.max(0, textEnd - textStart);
           const centerX = (textStart + textEnd) / 2;
 
@@ -220,6 +233,10 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
               : "";
 
           const fontSize = innerTextWidth >= 42 ? (barHeight <= 30 ? 11.5 : 12.5) : 9.5;
+          const leftAngleColor =
+            angleDisplayMode === "secondary" && !isHovered ? "#e0f2fe" : palette.angleText;
+          const rightAngleColor =
+            angleDisplayMode === "secondary" && !isHovered ? "#e0f2fe" : palette.angleText;
 
           return (
             <g
@@ -229,8 +246,8 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
               className="cursor-pointer"
             >
               <title>
-                {`${part.label ? part.label + " • " : ""}${part.length} мм | Пл.1: L=${leftAngle}°, R=${rightAngle}°${
-                  hasExtraL || hasExtraR ? ` | Пл.2 (наклон): L2=${leftExtra}°, R2=${rightExtra}°` : ""
+                {`${part.label ? part.label + " • " : ""}${part.length} мм | Пл.1: L=${eff.aL}°, R=${eff.aR}°${
+                  eff.hasSecondary ? ` | Пл.2 (наклон): L2=${eff.eL}°, R2=${eff.eR}°` : ""
                 }`}
               </title>
 
@@ -242,8 +259,8 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
                 strokeLinejoin="round"
               />
 
-              {/* Highlighted angled edge strokes so miter direction pops */}
-              {leftAngle !== 90 && (
+              {/* Highlighted Primary cut edge strokes */}
+              {eff.showPrimaryEdgeL && (
                 <line
                   x1={tlX}
                   y1={1.5}
@@ -253,7 +270,7 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
                   strokeWidth="2"
                 />
               )}
-              {rightAngle !== 90 && (
+              {eff.showPrimaryEdgeR && (
                 <line
                   x1={trX}
                   y1={1.5}
@@ -264,27 +281,27 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
                 />
               )}
 
-              {/* 2nd Plane (3D blade tilt) dashed indicator lines */}
-              {hasExtraL && (
+              {/* Secondary plane (Пл. 2) edge highlight: solid sky bevel in secondary mode, dashed alongside primary in both mode */}
+              {eff.showSecondaryEdgeL && (
                 <line
-                  x1={tlX + 4}
-                  y1={2}
-                  x2={blX + 4}
-                  y2={barHeight - 2}
+                  x1={tlX + (eff.showPrimaryEdgeL ? 4 : 0)}
+                  y1={eff.showPrimaryEdgeL ? 2 : 1.5}
+                  x2={blX + (eff.showPrimaryEdgeL ? 4 : 0)}
+                  y2={barHeight - (eff.showPrimaryEdgeL ? 2 : 1.5)}
                   stroke="#38bdf8"
-                  strokeWidth="1.6"
-                  strokeDasharray="3 2"
+                  strokeWidth={eff.showPrimaryEdgeL ? 1.6 : 2.1}
+                  strokeDasharray={eff.showPrimaryEdgeL ? "3 2" : undefined}
                 />
               )}
-              {hasExtraR && (
+              {eff.showSecondaryEdgeR && (
                 <line
-                  x1={trX - 4}
-                  y1={2}
-                  x2={brX - 4}
-                  y2={barHeight - 2}
+                  x1={trX - (eff.showPrimaryEdgeR ? 4 : 0)}
+                  y1={eff.showPrimaryEdgeR ? 2 : 1.5}
+                  x2={brX - (eff.showPrimaryEdgeR ? 4 : 0)}
+                  y2={barHeight - (eff.showPrimaryEdgeR ? 2 : 1.5)}
                   stroke="#38bdf8"
-                  strokeWidth="1.6"
-                  strokeDasharray="3 2"
+                  strokeWidth={eff.showPrimaryEdgeR ? 1.6 : 2.1}
+                  strokeDasharray={eff.showPrimaryEdgeR ? "3 2" : undefined}
                 />
               )}
 
@@ -293,13 +310,13 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
                 <text
                   x={safeLeft + 4}
                   y={barHeight / 2 + 3.5}
-                  fill={palette.angleText}
-                  fontSize="9.5"
+                  fill={leftAngleColor}
+                  fontSize={angleFontSize}
                   fontFamily="ui-monospace, monospace"
                   fontWeight="600"
                   textAnchor="start"
                 >
-                  {leftAngle}°
+                  {eff.leftDiagramLabel}
                 </text>
               )}
 
@@ -307,13 +324,13 @@ const PatternSvgBar: React.FC<BarSvgProps> = ({
                 <text
                   x={safeRight - 4}
                   y={barHeight / 2 + 3.5}
-                  fill={palette.angleText}
-                  fontSize="9.5"
+                  fill={rightAngleColor}
+                  fontSize={angleFontSize}
                   fontFamily="ui-monospace, monospace"
                   fontWeight="600"
                   textAnchor="end"
                 >
-                  {rightAngle}°
+                  {eff.rightDiagramLabel}
                 </text>
               )}
 
@@ -418,6 +435,8 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
   onOpenReport,
   barDensity = "compact",
   onBarDensityChange,
+  angleDisplayMode = "primary",
+  onAngleDisplayModeChange,
   trimLeft = 0,
   trimRight = 0,
   activeAlgorithm = "auto",
@@ -426,8 +445,16 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
   const activeAlgoInfo =
     CUTTING_ALGORITHMS.find((a) => a.id === activeAlgorithm) || CUTTING_ALGORITHMS[0];
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [showAnglesOnBar, setShowAnglesOnBar] = useState<boolean>(true);
+  const [localAngleMode, setLocalAngleMode] = useState<AngleDisplayMode>(angleDisplayMode);
+  const effectiveAngleMode = onAngleDisplayModeChange ? angleDisplayMode : localAngleMode;
+  const setAngleMode = onAngleDisplayModeChange || setLocalAngleMode;
   const [listMaxHeight, setListMaxHeight] = useState<number>(620);
+
+  const { hasPrimary, hasSecondary } = useMemo(
+    () => detectAnglePlanesInPatterns(patterns),
+    [patterns]
+  );
+  const modeMeta = getAngleDisplayModeMeta(effectiveAngleMode);
 
   const barHeight = barDensity === "compact" ? 28 : barDensity === "normal" ? 36 : 44;
 
@@ -443,10 +470,8 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
     const partsStr = pattern.parts
       .map((p) => {
         const mark = p.label ? `[${p.label}] ` : "";
-        const angles1 = `∠${p.angle_left ?? 90}°/∠${p.angle_right ?? 90}°`;
-        const hasExtra = (p.angle_extra_left ?? 90) !== 90 || (p.angle_extra_right ?? 90) !== 90;
-        const angles2 = hasExtra ? ` [Пл.2: ∠${p.angle_extra_left}°/∠${p.angle_extra_right}°]` : "";
-        return `${mark}${p.length} мм (${angles1}${angles2})`;
+        const ang = formatClipboardAngles(p, effectiveAngleMode);
+        return `${mark}${p.length} мм${ang}`;
       })
       .join(" + ");
     const text = `Карта #${index + 1} (${pattern.count} шт. по ${pattern.stock_length} мм): ${partsStr} | Остаток: ${pattern.remnant_length} мм`;
@@ -483,12 +508,25 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
               </button>
             )}
           </div>
-          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-            Векторная геометрия срезов: жёлтый срез — угол пл. 1, пунктир — наклон пл. 2
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 flex items-center gap-2 flex-wrap">
+            <span
+              className={
+                effectiveAngleMode === "secondary"
+                  ? "text-sky-600 dark:text-sky-400 font-medium"
+                  : effectiveAngleMode === "none"
+                  ? "text-[var(--text-muted)]"
+                  : "text-[var(--text-secondary)]"
+              }
+            >
+              На этой вкладке показаны: {modeMeta.label}
+            </span>
+            <span className="text-[var(--text-muted)]">
+              • применяется к картам и отчёту А4 (сохраняется для вкладки)
+            </span>
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {/* Bar Thickness Toggle */}
           {onBarDensityChange && (
             <div className="flex items-center bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded p-0.5 text-[11px]">
@@ -531,18 +569,14 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
             </div>
           )}
 
-          <button
-            onClick={() => setShowAnglesOnBar(!showAnglesOnBar)}
-            className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border transition-colors cursor-pointer ${
-              showAnglesOnBar
-                ? "bg-[var(--accent-subtle)] border-[var(--accent)]/40 text-[var(--accent)] font-medium"
-                : "bg-[var(--bg-subtle)] border-[var(--border-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-            title="Показывать или скрывать градусы прямо на полосе"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Углы</span>
-          </button>
+          {/* Per-Tab Angle Plane Display Switcher */}
+          <AngleDisplaySelector
+            value={effectiveAngleMode}
+            onChange={setAngleMode}
+            hasPrimary={hasPrimary}
+            hasSecondary={hasSecondary}
+            compact
+          />
 
           <button
             onClick={handlePrint}
@@ -616,7 +650,7 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
                 barHeight={barHeight}
                 hoveredLength={hoveredLength}
                 onHoverLength={onHoverLength}
-                showAngles={showAnglesOnBar}
+                angleDisplayMode={effectiveAngleMode}
                 trimLeft={trimLeft}
                 trimRight={trimRight}
               />
@@ -625,12 +659,8 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
               <div className="mt-2 text-[11px] font-mono flex items-center gap-1.5 flex-wrap">
                 <span className="text-[var(--text-secondary)]">Распил:</span>
                 {pattern.parts.map((p, idx) => {
-                  const aL = p.angle_left ?? 90;
-                  const aR = p.angle_right ?? 90;
-                  const eL = p.angle_extra_left ?? 90;
-                  const eR = p.angle_extra_right ?? 90;
-                  const hasAngle1 = aL !== 90 || aR !== 90;
-                  const hasAngle2 = eL !== 90 || eR !== 90;
+                  const eff = getEffectivePartAngles(p, effectiveAngleMode);
+                  const showGlyph = eff.showPrimaryTag || eff.showSecondaryTag;
                   const isHovered = hoveredLength === p.length;
 
                   return (
@@ -644,21 +674,21 @@ export const CuttingVisualizer: React.FC<CuttingVisualizerProps> = ({
                           : "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-main)]"
                       }`}
                     >
-                      {hasAngle1 && <SmallCutShapeGlyph left={aL} right={aR} />}
+                      {showGlyph && <SmallCutShapeGlyph left={eff.glyphLeft} right={eff.glyphRight} />}
                       {p.label && (
                         <span className={isHovered ? "text-white/90 font-sans" : "text-[var(--text-secondary)] font-sans"}>
                           {p.label}:
                         </span>
                       )}
                       <span className="font-semibold">{p.length}</span>
-                      {hasAngle1 && (
-                        <span className={isHovered ? "text-amber-100" : "text-amber-600 font-medium"}>
-                          ({aL}°/{aR}°)
+                      {eff.showPrimaryTag && (
+                        <span className={isHovered ? "text-amber-100" : "text-amber-600 dark:text-amber-400 font-medium"}>
+                          ({eff.aL}°/{eff.aR}°)
                         </span>
                       )}
-                      {hasAngle2 && (
-                        <span className={isHovered ? "text-sky-100" : "text-sky-600 font-medium"}>
-                          [Пл.2:{eL}°/{eR}°]
+                      {eff.showSecondaryTag && (
+                        <span className={isHovered ? "text-sky-100" : "text-sky-600 dark:text-sky-400 font-medium"}>
+                          [Пл.2:{eff.eL}°/{eff.eR}°]
                         </span>
                       )}
                     </span>

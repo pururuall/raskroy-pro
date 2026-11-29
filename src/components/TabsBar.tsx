@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { CuttingTab } from "../types";
 import { getRalSwatchColor } from "../utils/excelImport";
+import { getAngleDisplayModeMeta } from "../utils/angleDisplay";
 import {
   PanelLeft,
   Home,
@@ -152,19 +153,23 @@ export const TabsBar: React.FC<TabsBarProps> = ({
             const isActive = tab.id === activeTabId;
             const swatch = getRalSwatchColor(tab.colour);
             const partsCount = tab.parts.reduce((s, p) => s + (p.quantity || 0), 0);
-            const badgeText = tab.plan
+            const angleMode = tab.angleDisplayMode || "primary";
+            const angleMeta = getAngleDisplayModeMeta(angleMode);
+            const baseBadge = tab.plan
               ? `${tab.plan.summary.efficiency_percent.toFixed(0)}%`
               : partsCount > 0
               ? `${partsCount} шт`
               : "Пусто";
+            const badgeText =
+              tab.plan || angleMode !== "primary" ? `${baseBadge} · ${angleMeta.tabTag}` : baseBadge;
 
             return (
               <div
                 key={tab.id}
                 data-active-tab={isActive ? "true" : "false"}
                 onClick={() => onSelectTab(tab.id)}
-                title={`${tab.meta.material || tab.title} • ${partsCount} шт.`}
-                className={`group shrink-0 h-8 max-w-[230px] px-2.5 rounded-t-md border-t border-x flex items-center gap-2 text-[11px] transition-colors cursor-pointer ${
+                title={`${tab.meta.material || tab.title} • ${partsCount} шт. • Углы: ${angleMeta.label}`}
+                className={`group shrink-0 h-8 max-w-[250px] px-2.5 rounded-t-md border-t border-x flex items-center gap-2 text-[11px] transition-colors cursor-pointer ${
                   isActive
                     ? "bg-[var(--bg-surface)] border-[var(--border-main)] text-[var(--text-primary)] font-semibold -mb-px pb-px"
                     : "bg-[var(--bg-tab-inactive)] border-transparent hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
@@ -181,7 +186,9 @@ export const TabsBar: React.FC<TabsBarProps> = ({
 
                 <span
                   className={`text-[9.5px] font-mono px-1.5 py-0.2 rounded shrink-0 ${
-                    isActive
+                    angleMode === "secondary"
+                      ? "bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30"
+                      : isActive
                       ? "bg-[var(--accent-subtle)] text-[var(--accent)]"
                       : "bg-[var(--bg-surface)]/80 text-[var(--text-muted)]"
                   }`}
@@ -269,7 +276,7 @@ export const TabsBar: React.FC<TabsBarProps> = ({
                       <span className="truncate text-[11px]">{t.title}</span>
                       <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
                         {t.plan
-                          ? `${t.plan.summary.total_stocks_used} хл. • ${t.plan.summary.efficiency_percent.toFixed(1)}%`
+                          ? `${t.plan.summary.total_stocks_used} хл. • ${t.plan.summary.efficiency_percent.toFixed(1)}% · ${getAngleDisplayModeMeta(t.angleDisplayMode || "primary").tabTag}`
                           : `${t.parts.reduce((s, p) => s + p.quantity, 0)} шт`}
                       </span>
                     </button>

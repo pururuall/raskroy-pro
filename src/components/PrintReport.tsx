@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 import {
+  AngleDisplayMode,
   CuttingPlan,
   DocumentMeta,
   AppSettings,
@@ -8,6 +9,7 @@ import {
   ReportDisplaySettings,
 } from "../types";
 import { MobilLogo } from "./MobilLogo";
+import { getAngleDisplayModeMeta, getEffectivePartAngles } from "../utils/angleDisplay";
 
 interface PrintReportProps {
   plan: CuttingPlan;
@@ -18,6 +20,7 @@ interface PrintReportProps {
   trimRight: number;
   minRemnant: number;
   twoProfiles: boolean;
+  angleDisplayMode?: AngleDisplayMode;
   settings?: AppSettings;
   isPreview?: boolean;
 }
@@ -36,11 +39,13 @@ function PrintSvgBar({
   trimLeft,
   trimRight,
   reportCfg,
+  angleDisplayMode = "primary",
 }: {
   pat: CuttingPattern;
   trimLeft: number;
   trimRight: number;
   reportCfg: ReportDisplaySettings;
+  angleDisplayMode?: AngleDisplayMode;
 }) {
   const rawPatternId = useId();
   const hatchPatternId = `print-hatch-${rawPatternId.replace(/:/g, "")}`;
@@ -93,10 +98,9 @@ function PrintSvgBar({
         const w = Math.max(4, xEnd - xStart);
         cursorX = xEnd;
 
-        const leftAngle = part.angle_left ?? 90;
-        const rightAngle = part.angle_right ?? 90;
-        const lSlant = computePrintBevel(leftAngle, H, w);
-        const rSlant = computePrintBevel(rightAngle, H, w);
+        const eff = getEffectivePartAngles(part, angleDisplayMode);
+        const lSlant = computePrintBevel(eff.bevelLeft, H, w);
+        const rSlant = computePrintBevel(eff.bevelRight, H, w);
 
         const tlX = lSlant >= 0 ? xStart + 0.5 : xStart + Math.abs(lSlant) + 0.5;
         const blX = lSlant >= 0 ? xStart + lSlant + 0.5 : xStart + 0.5;
@@ -106,10 +110,19 @@ function PrintSvgBar({
         const safeLeft = Math.max(tlX, blX);
         const safeRight = Math.min(trX, brX);
         const safeWidth = Math.max(0, safeRight - safeLeft);
-        const showLeftA = reportCfg.showAnglesOnDiagram && safeWidth >= 86 && leftAngle !== 90;
-        const showRightA = reportCfg.showAnglesOnDiagram && safeWidth >= 86 && rightAngle !== 90;
-        const textStart = safeLeft + (showLeftA ? 24 : 0);
-        const textEnd = safeRight - (showRightA ? 24 : 0);
+        const angleFontSize = safeWidth < 130 ? 7.5 : 8.5;
+        const leftNeedPx = eff.leftDiagramLabel
+          ? Math.max(22, eff.leftDiagramLabel.length * (angleFontSize * 0.6) + 6)
+          : 0;
+        const rightNeedPx = eff.rightDiagramLabel
+          ? Math.max(22, eff.rightDiagramLabel.length * (angleFontSize * 0.6) + 6)
+          : 0;
+        const canShowCorner =
+          reportCfg.showAnglesOnDiagram && safeWidth >= leftNeedPx + rightNeedPx + 28;
+        const showLeftA = canShowCorner && Boolean(eff.leftDiagramLabel);
+        const showRightA = canShowCorner && Boolean(eff.rightDiagramLabel);
+        const textStart = safeLeft + (showLeftA ? leftNeedPx : 0);
+        const textEnd = safeRight - (showRightA ? rightNeedPx : 0);
         const innerTextWidth = Math.max(0, textEnd - textStart);
         const centerX = (textStart + textEnd) / 2;
 
@@ -138,11 +151,11 @@ function PrintSvgBar({
                 x={safeLeft + 3}
                 y={H / 2 + 3}
                 fill="#404040"
-                fontSize="8.5"
+                fontSize={angleFontSize}
                 fontFamily="monospace"
                 textAnchor="start"
               >
-                {leftAngle}°
+                {eff.leftDiagramLabel}
               </text>
             )}
             {showRightA && (
@@ -150,11 +163,11 @@ function PrintSvgBar({
                 x={safeRight - 3}
                 y={H / 2 + 3}
                 fill="#404040"
-                fontSize="8.5"
+                fontSize={angleFontSize}
                 fontFamily="monospace"
                 textAnchor="end"
               >
-                {rightAngle}°
+                {eff.rightDiagramLabel}
               </text>
             )}
             {label && (
@@ -231,6 +244,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
   trimRight,
   minRemnant,
   twoProfiles,
+  angleDisplayMode = "primary",
   settings,
   isPreview = false,
 }) => {
@@ -238,6 +252,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
   const companyWebsite = settings?.companyWebsite || "mobil66.ru";
   const companyPhone = settings?.companyPhone || "";
   const machineName = settings?.machineName || "Двухголовочная усорезная пила";
+  const angleModeMeta = getAngleDisplayModeMeta(angleDisplayMode);
   const operatorName = settings?.operatorName || "";
   const reportCfg: ReportDisplaySettings = {
     ...DEFAULT_REPORT_CONFIG,
@@ -394,10 +409,10 @@ export const PrintReport: React.FC<PrintReportProps> = ({
 
       {/* 3. Detailed Cutting Patterns */}
       <div className={reportCfg.compactCards ? "space-y-2.5" : "space-y-4"}>
-        <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-800 flex items-center justify-between">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-800 flex items-center justify-between flex-wrap gap-2">
           <span>Карты распила ({plan.patterns.length} типов карт)</span>
-          <span className="font-normal text-neutral-500 font-mono text-[10px]">
-            Размеры в миллиметрах (мм) &bull; Углы в градусах (°)
+          <span className="font-normal text-neutral-600 font-mono text-[10px] normal-case">
+            Размеры в мм &bull; Отображение углов: <strong>{angleModeMeta.label}</strong>
           </span>
         </div>
 
@@ -444,6 +459,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
                   trimLeft={trimLeft}
                   trimRight={trimRight}
                   reportCfg={reportCfg}
+                  angleDisplayMode={angleDisplayMode}
                 />
               )}
 
@@ -452,9 +468,7 @@ export const PrintReport: React.FC<PrintReportProps> = ({
                 <div className="text-[11px] font-mono text-neutral-800 flex items-center gap-1.5 flex-wrap">
                   <span className="font-bold text-black">Распил:</span>
                   {pat.parts.map((p, idx) => {
-                    const hasAngle1 = (p.angle_left ?? 90) !== 90 || (p.angle_right ?? 90) !== 90;
-                    const hasAngle2 =
-                      (p.angle_extra_left ?? 90) !== 90 || (p.angle_extra_right ?? 90) !== 90;
+                    const eff = getEffectivePartAngles(p, angleDisplayMode);
 
                     return (
                       <span
@@ -463,15 +477,15 @@ export const PrintReport: React.FC<PrintReportProps> = ({
                       >
                         {idx + 1}) {p.label && <strong>[{p.label}] </strong>}
                         <strong>{p.length} мм</strong>
-                        {hasAngle1 && (
+                        {eff.showPrimaryTag && (
                           <span className="text-neutral-800">
                             {" "}
-                            (∠{p.angle_left ?? 90}°/{p.angle_right ?? 90}°)
+                            (∠{eff.aL}°/{eff.aR}°)
                           </span>
                         )}
-                        {hasAngle2 && (
+                        {eff.showSecondaryTag && (
                           <span className="font-bold text-neutral-900 bg-neutral-200 px-1 ml-0.5">
-                            [Пл.2 (наклон): ∠{p.angle_extra_left ?? 90}°/{p.angle_extra_right ?? 90}°]
+                            [Пл.2 (наклон): ∠{eff.eL}°/{eff.eR}°]
                           </span>
                         )}
                       </span>

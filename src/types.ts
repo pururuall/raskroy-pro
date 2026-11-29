@@ -215,6 +215,7 @@ export interface AnglePreset {
 export type CalcMode = 'instant' | 'timer' | 'manual';
 export type AppTheme = 'light' | 'steel_cad' | 'dark' | 'dark_emerald';
 export type BarDensity = 'compact' | 'normal' | 'tall';
+export type AngleDisplayMode = 'primary' | 'secondary' | 'both' | 'none';
 
 export interface AppThemeInfo {
   id: AppTheme;
@@ -345,6 +346,7 @@ export interface CuttingTab {
   article?: string;
   colour?: string;
   sourceFile?: string;
+  angleDisplayMode: AngleDisplayMode;
   meta: DocumentMeta;
   stocks: Stock[];
   parts: Part[];

@@ -30,6 +30,7 @@ import { TitleBar } from "./components/TitleBar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { TabsBar } from "./components/TabsBar";
 import { downloadSampleExcel, ImportGroup, parseExcelFile } from "./utils/excelImport";
+import { inferDefaultAngleDisplayMode } from "./utils/angleDisplay";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -193,7 +194,7 @@ export default function App() {
   const [reportScope, setReportScope] = useState<"active" | "all">("active");
 
   // App Version & GitHub Releases Auto-Updater state
-  const [appVersion, setAppVersion] = useState<string>("0.6.0");
+  const [appVersion, setAppVersion] = useState<string>("0.7.0");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateDownloading, setUpdateDownloading] = useState(false);
@@ -461,6 +462,7 @@ export default function App() {
     const newTab: CuttingTab = {
       id: makeTabId(),
       title: tabTitle,
+      angleDisplayMode: "primary",
       meta: {
         title: tabTitle,
         material: "",
@@ -516,6 +518,7 @@ export default function App() {
           article: g.article,
           colour: g.colour,
           sourceFile,
+          angleDisplayMode: inferDefaultAngleDisplayMode(g.parts),
           meta: {
             title:
               groups.length > 1
@@ -610,18 +613,25 @@ export default function App() {
   const handleImportToCurrentTab = (newParts: Part[], replace: boolean, materialLabel?: string) => {
     if (!activeTab) return;
     const defaultLen = settings.defaultStockLength || 6000;
-    updateTab(activeTab.id, (t) => ({
-      ...t,
-      stocks: t.stocks.length === 0 ? [{ length: defaultLen, quantity: undefined }] : t.stocks,
-      parts: replace ? newParts : [...t.parts, ...newParts],
-      meta: materialLabel && !t.meta.material ? { ...t.meta, material: materialLabel } : t.meta,
-    }));
+    updateTab(activeTab.id, (t) => {
+      const nextParts = replace ? newParts : [...t.parts, ...newParts];
+      const nextAngleMode =
+        replace || t.parts.length === 0 ? inferDefaultAngleDisplayMode(nextParts) : t.angleDisplayMode;
+      return {
+        ...t,
+        stocks: t.stocks.length === 0 ? [{ length: defaultLen, quantity: undefined }] : t.stocks,
+        parts: nextParts,
+        angleDisplayMode: nextAngleMode,
+        meta: materialLabel && !t.meta.material ? { ...t.meta, material: materialLabel } : t.meta,
+      };
+    });
   };
 
   const handleLoadExample = () => {
     const newTab: CuttingTab = {
       id: makeTabId(),
       title: "Пример из Excel",
+      angleDisplayMode: inferDefaultAngleDisplayMode(EXCEL_EXAMPLE_PARTS),
       meta: {
         title: "Контрольный заказ из Excel",
         material: "Профиль алюминиевый фасадный",
@@ -1066,6 +1076,10 @@ export default function App() {
                             onBarDensityChange={(density) =>
                               handleSettingsChange({ ...settings, barDensity: density })
                             }
+                            angleDisplayMode={activeTab.angleDisplayMode}
+                            onAngleDisplayModeChange={(mode) =>
+                              updateTab(activeTab.id, (t) => ({ ...t, angleDisplayMode: mode }))
+                            }
                             trimLeft={activeTab.config.trim_left}
                             trimRight={activeTab.config.trim_right}
                             activeAlgorithm={activeTab.config.algorithm || "auto"}
@@ -1161,26 +1175,34 @@ export default function App() {
         />
 
         {/* Printable Report Modal */}
-        {(activeTab?.plan || (reportScope === "all" && printableTabs.length > 0)) && (
-          <ReportModal
-            isOpen={isReportOpen}
-            onClose={() => setIsReportOpen(false)}
-            onOpenReportEditor={() => handleOpenSettings("report")}
-            plan={activeTab?.plan || printableTabs[0].plan!}
-            meta={activeTab?.meta || printableTabs[0].meta}
-            onMetaChange={(nextMeta) => {
-              const targetId = activeTab?.plan ? activeTab.id : printableTabs[0]?.id;
-              if (targetId) {
-                updateTab(targetId, (t) => ({ ...t, meta: nextMeta }));
-              }
-            }}
-            config={activeTab?.config || printableTabs[0].config}
-            settings={settings}
-            printableTabs={printableTabs}
-            reportScope={reportScope}
-            onReportScopeChange={setReportScope}
-          />
-        )}
+        {(activeTab?.plan || (reportScope === "all" && printableTabs.length > 0)) && (() => {
+          const targetTab = activeTab?.plan ? activeTab : printableTabs[0];
+          return (
+            <ReportModal
+              isOpen={isReportOpen}
+              onClose={() => setIsReportOpen(false)}
+              onOpenReportEditor={() => handleOpenSettings("report")}
+              plan={targetTab.plan!}
+              meta={targetTab.meta}
+              onMetaChange={(nextMeta) => {
+                updateTab(targetTab.id, (t) => ({ ...t, meta: nextMeta }));
+              }}
+              config={targetTab.config}
+              settings={settings}
+              activeTabTitle={targetTab.title}
+              angleDisplayMode={targetTab.angleDisplayMode || "primary"}
+              onAngleDisplayModeChange={(mode) => {
+                updateTab(targetTab.id, (t) => ({ ...t, angleDisplayMode: mode }));
+              }}
+              printableTabs={printableTabs}
+              onTabAngleDisplayModeChange={(tabId, mode) => {
+                updateTab(tabId, (t) => ({ ...t, angleDisplayMode: mode }));
+              }}
+              reportScope={reportScope}
+              onReportScopeChange={setReportScope}
+            />
+          );
+        })()}
       </div>
 
       {/* Dedicated Paper Print Document (supports single active tab or all calculated tabs) */}
@@ -1205,6 +1227,7 @@ export default function App() {
                   trimRight={tab.config.trim_right}
                   minRemnant={tab.config.min_remnant}
                   twoProfiles={tab.config.two_profiles}
+                  angleDisplayMode={tab.angleDisplayMode || "primary"}
                   settings={settings}
                   isPreview={false}
                 />

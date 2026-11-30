@@ -194,7 +194,7 @@ export default function App() {
   const [reportScope, setReportScope] = useState<"active" | "all">("active");
 
   // App Version & GitHub Releases Auto-Updater state
-  const [appVersion, setAppVersion] = useState<string>("0.7.0");
+  const [appVersion, setAppVersion] = useState<string>("0.7.1");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateDownloading, setUpdateDownloading] = useState(false);

@@ -370,7 +370,7 @@ export async function parseExcelFile(
 
     const roundedLen = opts.roundFractionalUp
       ? Math.ceil(lenFloat - 1e-6)
-      : Math.round(lenFloat);
+      : Math.round(lenFloat * 100) / 100;
     if (roundedLen <= 0) continue;
 
     const rawQty = row[colQty];
@@ -387,7 +387,7 @@ export async function parseExcelFile(
         : "";
     const colour = colourRaw || (colColor !== -1 ? "Без цвета" : "");
 
-    if (Math.abs(lenFloat - Math.round(lenFloat)) > 1e-4) {
+    if (opts.roundFractionalUp && Math.abs(lenFloat - roundedLen) > 1e-4) {
       fractionalRounded.push({
         rawValue: String(rawLen),
         roundedValue: roundedLen,

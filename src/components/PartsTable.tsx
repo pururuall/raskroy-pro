@@ -73,6 +73,57 @@ function MiniAngleGlyph({
   );
 }
 
+function DecimalLengthInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (nextVal: number) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState<string>(value ? String(value) : "");
+
+  const displayValue = focused ? draft : value ? String(value) : "";
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={displayValue}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(value ? String(value) : "");
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        // Allow digits, comma, or dot while typing
+        if (!/^[0-9]*[.,]?[0-9]{0,2}$/.test(raw)) return;
+        setDraft(raw);
+        if (raw === "" || raw === "." || raw === ",") {
+          onChange(0);
+          return;
+        }
+        const normalized = raw.replace(",", ".");
+        const parsed = Number.parseFloat(normalized);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          onChange(Math.round(parsed * 100) / 100);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const normalized = draft.replace(",", ".");
+        const parsed = Number.parseFloat(normalized);
+        const finalVal =
+          Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+        setDraft(finalVal ? String(finalVal) : "");
+        onChange(finalVal);
+      }}
+      placeholder="2700"
+      className="w-full min-w-[68px] bg-[var(--bg-subtle)] border border-[var(--border-input)] rounded px-2 py-1 text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent)]"
+    />
+  );
+}
+
 export const PartsTable: React.FC<PartsTableProps> = ({
   parts,
   onChange,
@@ -298,14 +349,9 @@ export const PartsTable: React.FC<PartsTableProps> = ({
 
                   {/* Length */}
                   <td className="py-1.5 px-1.5">
-                    <input
-                      type="number"
-                      value={part.length || ""}
-                      onChange={(e) =>
-                        updatePart(i, "length", Math.max(0, parseInt(e.target.value) || 0))
-                      }
-                      placeholder="2700"
-                      className="w-full min-w-[60px] bg-[var(--bg-subtle)] border border-[var(--border-input)] rounded px-2 py-1 text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent)]"
+                    <DecimalLengthInput
+                      value={part.length}
+                      onChange={(nextLen) => updatePart(i, "length", nextLen)}
                     />
                   </td>
 

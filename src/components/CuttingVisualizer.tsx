@@ -56,9 +56,10 @@ const HOVER_PALETTE: SegmentPalette = {
 
 function getPartPalette(len: number, label: string | undefined, isHovered: boolean): SegmentPalette {
   if (isHovered) return HOVER_PALETTE;
+  const intLen = Math.round(len * 100);
   const seed = label
-    ? label.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), len)
-    : len * 17;
+    ? label.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), intLen)
+    : intLen * 17;
   return SEGMENT_PALETTE[Math.abs(seed) % SEGMENT_PALETTE.length];
 }
 

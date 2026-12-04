@@ -1,6 +1,6 @@
 [package]
 name = "raskroy-pro"
-version = "0.7.2"
+version = "0.7.3"
 description = "Раскрой Про — оптимизация линейного раскроя профилей (АО Мобиль)"
 authors = ["АО Мобиль"]
 edition = "2024"

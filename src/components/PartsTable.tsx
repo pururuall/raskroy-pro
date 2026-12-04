@@ -342,7 +342,7 @@ export const PartsTable: React.FC<PartsTableProps> = ({
                       type="text"
                       value={part.label || ""}
                       onChange={(e) => updatePart(i, "label", e.target.value)}
-                      placeholder="Профиль 1"
+                      placeholder="Стойка С-1"
                       className="w-full min-w-[98px] bg-[var(--bg-subtle)] border border-[var(--border-input)] rounded px-2 py-1 text-[var(--text-primary)] text-[11px] focus:outline-none focus:border-[var(--accent)]"
                     />
                   </td>
